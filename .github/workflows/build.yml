@@ -14,9 +14,70 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.9'
-      - run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - name: Dosyaları bul ve yerleştir
+        run: |
+          echo "Depodaki dosyalar:"
+          git -c core.quotepath=off ls-files
+          J=proje/app/src/main/java/com/poyo/al
+          mkdir -p "$J"
+
+          bul() {
+            f=$(grep -rlE "$1" . --exclude-dir=.git --exclude-dir=.github --exclude-dir=proje --exclude='*.md' | head -n 1 || true)
+            if [ -z "$f" ]; then echo "::error::$3 depoda bulunamadı"; exit 1; fi
+            echo "$3 bulundu: $f"
+            sed -e 's/\r$//' -e '/^```/d' -e '/^## /d' "$f" > "$2"
+          }
+          bul 'class +Model( |\{|$)' "$J/Model.java" Model.java
+          bul 'class +MainActivity +extends' "$J/MainActivity.java" MainActivity.java
+          bul '<manifest' proje/app/src/main/AndroidManifest.xml AndroidManifest.xml
+
+          cat > proje/settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = 'poyoal'
+          include ':app'
+          EOF
+
+          cat > proje/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+          }
+          EOF
+
+          cat > proje/app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.poyo.al'
+              compileSdk 35
+              defaultConfig {
+                  applicationId 'com.poyo.al'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          EOF
+      - run: gradle -p proje :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v6
         with:
           name: PoyoAI-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: proje/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
